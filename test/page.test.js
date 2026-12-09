@@ -89,7 +89,12 @@ function apiFor(scenario) {
     const pathName = parsed.pathname;
     scenario.calls.push({ path: pathName, method: (opts && opts.method) || 'GET', body: opts && opts.body });
     if (scenario.status === 401) return jsonResponse(401, { success: false, error: 'Sign in required.' });
-    if (pathName === '/api/progress/load') return jsonResponse(200, progressBody(scenario.cityName, scenario.guideName));
+    if (pathName === '/api/progress/load') {
+      if (scenario.progressStatus) {
+        return jsonResponse(scenario.progressStatus, scenario.progressBody || { success: false, error: 'Guide not found.' });
+      }
+      return jsonResponse(200, progressBody(scenario.cityName, scenario.guideName));
+    }
     if (pathName === '/api/tasks') return jsonResponse(200, scenario.tasks);
     if (pathName === '/api/wave-settings') return jsonResponse(200, scenario.waves || waveBody());
     if (pathName === '/api/newsletters') return jsonResponse(200, { success: true, newsletters: [] });
@@ -118,8 +123,8 @@ async function boot(scenario) {
         window.localStorage.setItem('othership_guide_email', 'guide@example.com');
         window.localStorage.setItem('othership_guide_state:guide@example.com', JSON.stringify({
           guideEmail: 'guide@example.com',
-          city: scenario.cityCode,
-          intakeComplete: true,
+          city: scenario.cityCode || '',
+          intakeComplete: scenario.intakeComplete !== false,
           preferredName: scenario.guideName,
           guideName: scenario.guideName,
           legalName: scenario.guideName,
@@ -438,6 +443,74 @@ test('an unauthenticated API response is handled without throwing', async () => 
   });
   assert.equal(window.document.getElementById('login-screen').classList.contains('hidden'), false);
   assert.match(window.document.getElementById('toast').textContent, /sign in/i);
+});
+
+function setupButton(window) {
+  return [...window.document.querySelectorAll('#weeks-container button')].find(button => button.textContent === 'Set up your crew card');
+}
+
+test('a signed-in guide with no city can open the crew profile form after it is closed', async () => {
+  const window = await boot({
+    cityCode: '',
+    intakeComplete: false,
+    progressStatus: 404,
+    progressBody: { success: false, error: 'Guide not found.' },
+    ready: win => win.document.getElementById('modal-intake').classList.contains('open')
+      && /Choose your city in the profile form/.test(win.document.getElementById('weeks-container').textContent)
+  });
+  assert.equal(window.document.getElementById('save-banner').hidden, false);
+  assert.equal(window.document.getElementById('save-banner').textContent, 'Guide not found.');
+  window.closeModal('modal-intake');
+  assert.equal(window.document.getElementById('modal-intake').classList.contains('open'), false);
+  const button = setupButton(window);
+  assert.ok(button);
+  assert.equal(button.classList.contains('btn-sm'), true);
+  assert.equal(button.classList.contains('btn-lemon'), true);
+  button.click();
+  assert.equal(window.document.getElementById('modal-intake').classList.contains('open'), true);
+  assert.equal(window.document.getElementById('modal-intake').querySelector('h2').textContent, 'Set Up Your Crew Card');
+  assert.equal(window.document.getElementById('save-banner').textContent, 'Guide not found.');
+});
+
+test('localStorage marking the profile done still offers the crew profile form when city is blank', async () => {
+  const window = await boot({
+    cityCode: '',
+    intakeComplete: true,
+    progressStatus: 404,
+    progressBody: { success: false, error: 'Guide not found.' },
+    ready: win => win.document.getElementById('save-banner').textContent === 'Guide not found.'
+      && /Choose your city in the profile form/.test(win.document.getElementById('weeks-container').textContent)
+  });
+  assert.equal(window.document.getElementById('modal-intake').classList.contains('open'), false);
+  const button = setupButton(window);
+  assert.ok(button);
+  button.click();
+  assert.equal(window.document.getElementById('modal-intake').classList.contains('open'), true);
+  assert.equal(window.document.getElementById('modal-profile-complete').classList.contains('open'), false);
+});
+
+test('guides who already have a city do not see the crew card setup button', async () => {
+  const window = await boot({
+    cityCode: 'toronto',
+    cityName: 'Toronto',
+    guideName: 'Casey Morgan',
+    tasks: { success: true, tasks: TORONTO_TASKS },
+    ready: win => win.document.querySelectorAll('.week').length === 3
+  });
+  assert.equal(setupButton(window), undefined);
+  assert.equal(window.document.getElementById('save-banner').hidden, true);
+  assert.equal(window.document.querySelector('#weeks-container .empty-state'), null);
+
+  window.fetch = () => jsonResponse(500, { success: false, error: 'Tasks are down.' });
+  window.loadTasksFromNotion();
+  let empty = window.document.querySelector('#weeks-container .empty-state');
+  assert.match(empty.textContent, /Loading your tasks/);
+  assert.equal(empty.querySelector('button'), null);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  empty = window.document.querySelector('#weeks-container .empty-state');
+  assert.match(empty.textContent, /Tasks are down/);
+  assert.equal(setupButton(window), undefined);
+  assert.equal(empty.querySelector('button'), null);
 });
 
 test('the live API rejects unauthenticated calls', async () => {

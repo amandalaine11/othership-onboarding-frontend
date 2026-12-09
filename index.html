@@ -116,6 +116,7 @@ button.rates-retry:hover{color:var(--lemon);}
 .task-callout a{color:var(--teal);text-decoration:none;}
 .task-callout a:hover{text-decoration:underline;}
 .empty-state{padding:8px 4px 36px;color:rgba(236,232,227,0.55);font-size:14px;line-height:1.6;max-width:540px;}
+.empty-state .task-action{margin-top:14px;}
 .task-action{margin-top:7px;display:flex;gap:8px;flex-wrap:wrap;}
 
 /* BADGES */
@@ -2586,10 +2587,14 @@ function renderWeeks(){
   c.innerHTML='';
   if(!WEEKS.length){
     let msg = 'No tasks are set up for your city yet.';
-    if(state.city !== 'toronto' && state.city !== 'nyc') msg = 'Choose your city in the profile form to see your tasks.';
+    const needsCity = state.city !== 'toronto' && state.city !== 'nyc';
+    if(needsCity) msg = 'Choose your city in the profile form to see your tasks.';
     else if(tasksLoading) msg = 'Loading your tasks…';
     else if(tasksLoadError) msg = tasksLoadError;
-    c.innerHTML = `<div class="empty-state">${escapeHtml(msg)}</div>`;
+    const setup = needsCity
+      ? '<div class="task-action"><button type="button" class="btn-sm btn-lemon" onclick="openModal(\'modal-intake\')">Set up your crew card</button></div>'
+      : '';
+    c.innerHTML = `<div class="empty-state">${escapeHtml(msg)}${setup}</div>`;
     return;
   }
   WEEKS.forEach((week,idx)=>{
